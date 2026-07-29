@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mechanical Properties - Interactive Hotspots</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a; /* Slate 900 */
+            color: #f8fafc;
+        }
+
+        .hotspot-btn {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background-color: #3b82f6; /* Blue 500 */
+            color: white;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+            transition: background-color 0.2s, transform 0.2s;
+            z-index: 10;
+        }
+
+        .hotspot-btn:hover {
+            background-color: #2563eb;
+            transform: translate(-50%, -50%) scale(1.1);
+        }
+
+        .hotspot-btn.edit-mode {
+            background-color: #ef4444; /* Red 500 */
+            cursor: grab;
+        }
+        
+        .hotspot-btn.edit-mode:active {
+            cursor: grabbing;
+            transform: translate(-50%, -50%) scale(1.1);
+        }
+
+        .pulse-ring {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            background-color: #3b82f6;
+            z-index: -1;
+            animation: pulse 2s infinite;
+        }
+        
+        .edit-mode .pulse-ring {
+            background-color: #ef4444;
+            animation: pulse-fast 1s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); opacity: 0.8; }
+            100% { transform: scale(2); opacity: 0; }
+        }
+
+        @keyframes pulse-fast {
+            0% { transform: scale(1); opacity: 0.8; }
+            100% { transform: scale(1.5); opacity: 0; }
+        }
+
+        .modal-overlay {
+            backdrop-filter: blur(4px);
+            transition: opacity 0.3s ease;
+        }
+        
+        .modal-content {
+            transition: transform 0.3s ease, opacity 0.3s ease;
+        }
+
+        .modal-hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+        
+        .modal-hidden .modal-content {
+            transform: scale(0.95) translateY(10px);
+        }
+
+        #image-container.edit-active {
+            outline: 2px dashed #ef4444;
+            outline-offset: 4px;
+        }
+
+        /* Toast Notification */
+        .toast {
+            visibility: hidden;
+            min-width: 250px;
+            background-color: #10b981; /* Emerald 500 */
+            color: #fff;
+            text-align: center;
+            border-radius: 8px;
+            padding: 12px;
+            position: fixed;
+            z-index: 100;
+            left: 50%;
+            bottom: 30px;
+            transform: translateX(-50%);
+            opacity: 0;
+            transition: opacity 0.3s, visibility 0.3s, bottom 0.3s;
+        }
+        .toast.show {
+            visibility: visible;
+            opacity: 1;
+            bottom: 50px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased">
+
+    <header class="bg-slate-800 shadow-md p-4 sticky top-0 z-20">
+        <div class="max-w-5xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div>
+                <h1 class="text-xl font-bold text-blue-400">Mechanical Properties Explorer</h1>
+                <p class="text-xs text-slate-400">Interactive Hotspot Application</p>
+            </div>
+            
+            <div class="flex items-center gap-3 bg-slate-700 p-1.5 rounded-lg">
+                <button id="viewBtn" class="px-4 py-2 rounded-md bg-blue-600 text-white text-sm font-semibold transition-colors" onclick="setMode('view')">
+                    View Mode
+                </button>
+                <button id="editBtn" class="px-4 py-2 rounded-md bg-transparent text-slate-300 text-sm font-semibold hover:bg-slate-600 transition-colors" onclick="setMode('edit')">
+                    Edit Mode
+                </button>
+                <button id="saveBtn" class="hidden px-4 py-2 rounded-md bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-500 transition-colors" onclick="saveLayout()">
+                    Save Layout
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow flex items-start justify-center p-4 sm:p-8">
+        <div class="max-w-4xl w-full bg-slate-800 p-2 rounded-xl shadow-2xl relative">
+            
+            <!-- Instruction Banner for Edit Mode -->
+            <div id="editBanner" class="hidden absolute top-4 left-1/2 transform -translate-x-1/2 bg-red-500 text-white text-xs font-bold px-4 py-1.5 rounded-full z-10 shadow-lg pointer-events-none">
+                Drag hotspots to reposition them
+            </div>
+
+            <!-- Image Container -->
+            <div id="image-container" class="relative w-full h-auto rounded-lg overflow-hidden select-none">
+                <img src="https://iili.io/CvgRdH7.png" alt="Mechanical Properties of Solid Materials" class="w-full h-auto block" draggable="false">
+                
+                <!-- Hotspots will be injected here via JavaScript -->
+                <div id="hotspots-wrapper"></div>
+            </div>
+        </div>
+    </main>
+
+    <div id="infoModal" class="modal-overlay modal-hidden fixed inset-0 bg-slate-900/80 z-50 flex items-center justify-center p-4">
+        <div class="modal-content bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden relative">
+            <!-- Close Button -->
+            <button onclick="closeModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors p-1">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+
+            <!-- Modal Body -->
+            <div class="p-6 sm:p-8">
+                <div class="flex items-center gap-4 mb-4">
+                    <div id="modalIdBadge" class="w-10 h-10 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center font-bold text-lg border border-blue-500/30">
+                        1
+                    </div>
+                    <h2 id="modalTitle" class="text-2xl font-bold text-white tracking-wide">
+                        Strength <span class="text-slate-400 text-lg block font-normal">(Kekuatan)</span>
+                    </h2>
+                </div>
+                
+                <div class="space-y-4 mt-6">
+                    <div class="bg-slate-700/50 p-4 rounded-xl border border-slate-600/50">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-xs font-bold text-blue-400 bg-blue-400/10 px-2 py-0.5 rounded">EN</span>
+                        </div>
+                        <p id="modalDescEn" class="text-sm text-slate-200 leading-relaxed">
+                            Ability to withstand loads without breaking.
+                        </p>
+                    </div>
+
+                    <div class="bg-slate-700/50 p-4 rounded-xl border border-slate-600/50">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-xs font-bold text-yellow-400 bg-yellow-400/10 px-2 py-0.5 rounded">BM</span>
+                        </div>
+                        <p id="modalDescBm" class="text-sm text-slate-200 leading-relaxed">
+                            Mampu menahan beban luaran tanpa patah.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Toast Notification -->
+    <div id="toast" class="toast shadow-lg border border-emerald-400">Layout saved successfully!</div>
+
+    <script>
+        // Initial Hotspot Data (Simplified Bilingual Content)
+        let hotspotsData = [
+            { id: 1, title: 'Strength', titleBm: 'Kekuatan', en_desc: 'Ability to withstand loads without breaking.', bm_desc: 'Mampu menahan beban luaran tanpa patah.', x: 23, y: 22 },
+            { id: 2, title: 'Hardness', titleBm: 'Kekerasan', en_desc: 'Resistance to scratching and indentation.', bm_desc: 'Tahan calar dan lekukan.', x: 74, y: 22 },
+            { id: 3, title: 'Ductility', titleBm: 'Kemuluran', en_desc: 'Can be stretched into wires without fracturing.', bm_desc: 'Boleh ditarik menjadi wayar halus tanpa putus.', x: 23, y: 44 },
+            { id: 4, title: 'Malleability', titleBm: 'Kebolehtempaan', en_desc: 'Can be hammered into thin sheets without cracking.', bm_desc: 'Boleh ditempa menjadi kepingan nipis tanpa retak.', x: 74, y: 44 },
+            { id: 5, title: 'Brittleness', titleBm: 'Kerapuhan', en_desc: 'Shatters instantly under stress without deforming.', bm_desc: 'Mudah pecah/hancur apabila dikenakan daya.', x: 23, y: 66 },
+            { id: 6, title: 'Elasticity', titleBm: 'Kekenyalan', en_desc: 'Returns to original shape after force is removed.', bm_desc: 'Kembali ke bentuk asal selepas daya dialihkan.', x: 74, y: 66 },
+            { id: 7, title: 'Toughness', titleBm: 'Keliatan', en_desc: 'Absorbs impact energy before fracturing.', bm_desc: 'Mampu menyerap tenaga impak sebelum patah.', x: 23, y: 88 },
+            { id: 8, title: 'Stiffness', titleBm: 'Kekukuhan', en_desc: 'Resists bending or elastic deformation.', bm_desc: 'Tahan terhadap pelenturan (sukar dibengkokkan).', x: 74, y: 88 }
+        ];
+
+        let isEditMode = false;
+        let isDragging = false;
+        let currentDragId = null;
+
+        const container = document.getElementById('image-container');
+        const wrapper = document.getElementById('hotspots-wrapper');
+        const viewBtn = document.getElementById('viewBtn');
+        const editBtn = document.getElementById('editBtn');
+        const saveBtn = document.getElementById('saveBtn');
+        const editBanner = document.getElementById('editBanner');
+
+        function renderHotspots() {
+            wrapper.innerHTML = '';
+            
+            hotspotsData.forEach(spot => {
+                const btn = document.createElement('div');
+                btn.className = `hotspot-btn ${isEditMode ? 'edit-mode' : ''}`;
+                btn.style.left = `${spot.x}%`;
+                btn.style.top = `${spot.y}%`;
+                btn.dataset.id = spot.id;
+
+                const ring = document.createElement('div');
+                ring.className = 'pulse-ring';
+                btn.appendChild(ring);
+
+                const number = document.createElement('span');
+                number.className = 'relative z-10';
+                number.innerText = spot.id;
+                btn.appendChild(number);
+
+                // Interactions
+                if (isEditMode) {
+                    // Touch and Mouse events for dragging
+                    btn.addEventListener('mousedown', startDrag);
+                    btn.addEventListener('touchstart', startDrag, {passive: false});
+                } else {
+                    // Click to open info
+                    btn.addEventListener('click', () => openModal(spot.id));
+                }
+
+                wrapper.appendChild(btn);
+            });
+        }
+
+        function startDrag(e) {
+            if (!isEditMode) return;
+            if (e.type === 'touchstart') e.preventDefault(); // Prevent scrolling while dragging
+            
+            isDragging = true;
+            currentDragId = parseInt(e.currentTarget.dataset.id);
+            
+            document.addEventListener('mousemove', drag);
+            document.addEventListener('touchmove', drag, {passive: false});
+            document.addEventListener('mouseup', endDrag);
+            document.addEventListener('touchend', endDrag);
+        }
+
+        function drag(e) {
+            if (!isDragging || !currentDragId) return;
+            if (e.type === 'touchmove') e.preventDefault();
+
+            const rect = container.getBoundingClientRect();
+            let clientX = e.type === 'touchmove' ? e.touches[0].clientX : e.clientX;
+            let clientY = e.type === 'touchmove' ? e.touches[0].clientY : e.clientY;
+
+            // Calculate percentage relative to container
+            let xPercent = ((clientX - rect.left) / rect.width) * 100;
+            let yPercent = ((clientY - rect.top) / rect.height) * 100;
+
+            // Constrain within boundaries (0% to 100%)
+            xPercent = Math.max(0, Math.min(100, xPercent));
+            yPercent = Math.max(0, Math.min(100, yPercent));
+
+            // Update DOM element directly for smooth dragging
+            const element = document.querySelector(`.hotspot-btn[data-id="${currentDragId}"]`);
+            if (element) {
+                element.style.left = `${xPercent}%`;
+                element.style.top = `${yPercent}%`;
+            }
+
+            // Update data array
+            const spotIndex = hotspotsData.findIndex(h => h.id === currentDragId);
+            if (spotIndex !== -1) {
+                hotspotsData[spotIndex].x = parseFloat(xPercent.toFixed(2));
+                hotspotsData[spotIndex].y = parseFloat(yPercent.toFixed(2));
+            }
+        }
+
+        function endDrag() {
+            isDragging = false;
+            currentDragId = null;
+            document.removeEventListener('mousemove', drag);
+            document.removeEventListener('touchmove', drag);
+            document.removeEventListener('mouseup', endDrag);
+            document.removeEventListener('touchend', endDrag);
+        }
+
+        function setMode(mode) {
+            isEditMode = (mode === 'edit');
+            
+            if (isEditMode) {
+                editBtn.className = "px-4 py-2 rounded-md bg-red-600 text-white text-sm font-semibold transition-colors";
+                viewBtn.className = "px-4 py-2 rounded-md bg-transparent text-slate-300 text-sm font-semibold hover:bg-slate-600 transition-colors";
+                saveBtn.classList.remove('hidden');
+                editBanner.classList.remove('hidden');
+                container.classList.add('edit-active');
+            } else {
+                viewBtn.className = "px-4 py-2 rounded-md bg-blue-600 text-white text-sm font-semibold transition-colors";
+                editBtn.className = "px-4 py-2 rounded-md bg-transparent text-slate-300 text-sm font-semibold hover:bg-slate-600 transition-colors";
+                saveBtn.classList.add('hidden');
+                editBanner.classList.add('hidden');
+                container.classList.remove('edit-active');
+            }
+            
+            // Re-render to attach correct event listeners
+            renderHotspots();
+        }
+
+        function saveLayout() {
+            // In a real app, this would send data to a server.
+            // Here we just log it and show a toast notification.
+            console.log("Saved Hotspot Layout Data:", JSON.stringify(hotspotsData, null, 2));
+            showToast("Layout saved! Check browser console for coordinates.");
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.innerText = message;
+            toast.className = "toast show shadow-lg border border-emerald-400";
+            setTimeout(() => { toast.className = toast.className.replace("show", ""); }, 3000);
+        }
+
+        const modal = document.getElementById('infoModal');
+        
+        function openModal(id) {
+            const data = hotspotsData.find(h => h.id === id);
+            if (!data) return;
+
+            document.getElementById('modalIdBadge').innerText = data.id;
+            document.getElementById('modalTitle').innerHTML = `${data.title} <span class="text-slate-400 text-lg block font-normal">(${data.titleBm})</span>`;
+            document.getElementById('modalDescEn').innerText = data.en_desc;
+            document.getElementById('modalDescBm').innerText = data.bm_desc;
+
+            modal.classList.remove('modal-hidden');
+        }
+
+        function closeModal() {
+            modal.classList.add('modal-hidden');
+        }
+
+        // Close modal when clicking outside the content
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                closeModal();
+            }
+        });
+
+        // Initialize App on load
+        window.addEventListener('DOMContentLoaded', () => {
+            renderHotspots();
+        });
+
+    </script>
+</body>
+</html>
